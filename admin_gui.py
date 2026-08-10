@@ -176,16 +176,16 @@ class AdminApp(ctk.CTk):
             text=f"{'●' if ok else '✗'} {msg}",
             text_color=GREEN if ok else RED)
 
-    def _w(self, text): term_write(self.term, text)
+    def _write(self, text): term_write(self.term, text)
 
     def _load_vf(self):
         path = filedialog.askopenfilename(title="Select Voter File", initialdir=BASE_DIR,
             filetypes=[("Text","*.txt"),("All","*.*")])
         if path: self.vf_entry.delete(0,"end"); self.vf_entry.insert(0,path)
         path = self.vf_entry.get().strip() or "data.txt"
-        self._w(f"[ADMIN] Loading: {path}")
+        self._write(f"[ADMIN] Loading: {path}")
         def cb(res):
-            o,ok=res; self._w(o); self._refresh_stats()
+            o,ok=res; self._write(o); self._refresh_stats()
             self.after(0, self._set_status, "Voter file loaded ✓" if ok else "Load failed ✗", ok)
         run_async(self.bridge.admin_load_voter_file, path, callback=lambda r: self.after(0,cb,r))
 
@@ -193,17 +193,17 @@ class AdminApp(ctk.CTk):
         name = self.cand_e.get().strip()
         if not name: messagebox.showwarning("Missing","Enter a candidate name."); return
         if "|" in name: messagebox.showerror("Invalid","Name cannot contain '|'"); return
-        self._w(f"[ADMIN] Adding candidate: {name}")
+        self._write(f"[ADMIN] Adding candidate: {name}")
         def cb(res):
-            o,ok=res; self._w(o); self.cand_e.delete(0,"end")
+            o,ok=res; self._write(o); self.cand_e.delete(0,"end")
             self._refresh_stats(); self._refresh_results()
             self.after(0, self._set_status, f"Candidate '{name}' added ✓" if ok else "Failed ✗", ok)
         run_async(self.bridge.admin_add_candidate, name, callback=lambda r: self.after(0,cb,r))
 
     def _toggle_vd(self):
-        self._w("[ADMIN] Toggling Voting Day...")
+        self._write("[ADMIN] Toggling Voting Day...")
         def cb(res):
-            o,ok=res; self._w(o)
+            o,ok=res; self._write(o)
             is_open = "OPEN" in o
             self.vd_lbl.configure(text=f"◉ {'OPEN 🟢' if is_open else 'CLOSED 🔴'}",
                 text_color=GREEN if is_open else RED)
@@ -214,9 +214,9 @@ class AdminApp(ctk.CTk):
         run_async(self.bridge.admin_toggle_voting_day, callback=lambda r: self.after(0,cb,r))
 
     def _verify(self):
-        self._w("[ADMIN] Verifying chain...")
+        self._write("[ADMIN] Verifying chain...")
         def cb(res):
-            o,ok=res; self._w(o)
+            o,ok=res; self._write(o)
             self.after(0, self._set_status, "Chain CLEAN ✓" if ok else "Chain COMPROMISED ✗", ok)
         run_async(self.bridge.admin_verify_integrity, callback=lambda r: self.after(0,cb,r))
 
@@ -224,35 +224,35 @@ class AdminApp(ctk.CTk):
         save = messagebox.askyesno("Audit","Save report to a file?")
         fp = filedialog.asksaveasfilename(defaultextension=".txt",
             filetypes=[("Text","*.txt")]) if save else ""
-        self._w("[ADMIN] Running audit...")
+        self._write("[ADMIN] Running audit...")
         def cb(res):
-            o,ok=res; self._w(o)
+            o,ok=res; self._write(o)
             self.after(0, self._set_status, f"Audit done{'→ saved' if fp else ''}", ok)
         run_async(self.bridge.admin_audit, fp, callback=lambda r: self.after(0,cb,r))
 
     def _refresh_results(self):
-        self._w("[ADMIN] Refreshing results...")
+        self._write("[ADMIN] Refreshing results...")
         def cb(text):
-            self._w(text); self._draw(Bridge.parse_results(text))
+            self._write(text); self._draw(Bridge.parse_results(text))
         run_async(self.bridge.admin_get_results, callback=lambda r: self.after(0,cb,r))
 
     def _reset_votes(self):
         if messagebox.askyesno("Reset","Delete all votes?"):
-            self._w("[ADMIN] Resetting votes...")
+            self._write("[ADMIN] Resetting votes...")
             run_async(self.bridge.admin_reset_votes,
-                callback=lambda r: self.after(0,lambda: (self._w(r[0]), self._draw({}))))
+                callback=lambda r: self.after(0,lambda: (self._write(r[0]), self._draw({}))))
 
     def _reset_all(self):
         if messagebox.askyesno("Reset All","Delete candidates AND votes?"):
-            self._w("[ADMIN] Resetting...")
+            self._write("[ADMIN] Resetting...")
             run_async(self.bridge.admin_reset_all,
-                callback=lambda r: self.after(0,lambda: (self._w(r[0]), self._draw({}))))
+                callback=lambda r: self.after(0,lambda: (self._write(r[0]), self._draw({}))))
 
     def _factory_reset(self):
-        if messagebox.askyesno("⚠ Factory Reset","WIPE EVERYTHING?", icon="warning"):
-            self._w("[ADMIN] 🚨 Factory reset...")
+        if messagebox.askyesno("⚠️ Factory Reset","WIPE EVERYTHING?", icon="warning"):
+            self._write("[ADMIN] 🚨 Factory reset...")
             run_async(self.bridge.admin_factory_reset,
-                callback=lambda r: self.after(0,lambda: (self._w(r[0]),
+                callback=lambda r: self.after(0,lambda: (self._write(r[0]),
                     self._draw({}), self._refresh_stats())))
 
     def _draw(self, data):
