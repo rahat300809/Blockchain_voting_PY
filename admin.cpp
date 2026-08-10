@@ -2,9 +2,9 @@
 #include "core.cpp"
 #undef main
 
-int main()
+int main(int argc, char* argv[])
 {
-    Blockchain bc;
+    Blockchain bc(argc, argv);
     bc.load_blockchain();
 
     admin_panel(bc);

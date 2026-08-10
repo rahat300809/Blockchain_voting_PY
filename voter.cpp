@@ -2,17 +2,16 @@
 #include "core.cpp"
 #undef main
 
-int main()
+int main(int argc, char* argv[])
 {
-    Blockchain bc;
+    Blockchain bc(argc, argv);
+    bc.load_blockchain();
 
     while(true)
     {
-        bc.load_blockchain();
-
         cout<<"\n=============================================="<<endl;
         cout<<"           VOTER TERMINAL"<<endl;
-        cout<<"=============================================="<<endl;
+        cout<<"============================================="<<endl;
         cout<<"1. Register (Create Voter Account)"<<endl;
         cout<<"2. Login   (Cast Your Vote)"<<endl;
         cout<<"3. Exit"<<endl;
