@@ -760,7 +760,7 @@ class VoterView(ctk.CTkFrame):
         self.reg_fp = entry(f,"1234", width=320, show="●")
         self.reg_fp.pack(padx=16, pady=(2,16))
 
-        btn(f,"📝 Register Account", self._register, color=GREEN,
+        btn(f,"📝 Register Account", self._submit_registration, color=GREEN,
             hover="#2ea043", width=320).pack(pady=4)
 
         # Key display
@@ -845,7 +845,7 @@ class VoterView(ctk.CTkFrame):
         self.verify_box.configure(state="disabled")
 
     # ── Actions ───────────────────────────────────────────────────────
-    def _register(self):
+    def _submit_registration(self):
         vnum = self.reg_vnum.get().strip()
         fp   = self.reg_fp.get().strip()
         if not vnum or not fp:
