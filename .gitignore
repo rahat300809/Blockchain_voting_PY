@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*$py.class
+voting_system.db
+hi.txt
+.vscode/
+.idea/
