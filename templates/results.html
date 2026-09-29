@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Live Results — NatVote 4.0{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="page-header">
+    <div class="breadcrumb"><a href="/">Home</a> / Live Results</div>
+    <h1>Live Election Results</h1>
+    <p>Real-time vote tally pulled directly from the encrypted blockchain via the C++ core engine.</p>
+  </div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div class="card-header">
+      <span>📊</span>
+      <h2>Current Vote Tally</h2>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+        <span class="text-sm text-muted" id="last-updated">Updating…</span>
+        <button class="btn btn-outline btn-sm" id="btn-refresh">↻ Refresh</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="results-chart">
+        <p class="text-muted text-sm">Loading results from blockchain…</p>
+      </div>
+      <div id="total-votes" class="mt-16 text-sm text-muted"></div>
+      <div id="leader-banner" class="hidden mt-16">
+        <div class="alert alert-success">
+          🏆 Current Leader: <strong id="leader-name"></strong> with <strong id="leader-votes"></strong> votes
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Blockchain info -->
+  <div class="two-col">
+    <div class="card">
+      <div class="card-header"><span>🔒</span><h2>Security Guarantee</h2></div>
+      <div class="card-body">
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:10px">
+          <li class="text-sm">🔐 Every vote is AES-256 encrypted</li>
+          <li class="text-sm">🔗 Each block is SHA-256 hashed and linked</li>
+          <li class="text-sm">👁️ Chain is publicly auditable — no hidden tallying</li>
+          <li class="text-sm">⛔ Votes cannot be altered without breaking the chain</li>
+          <li class="text-sm">🌐 P2P nodes ensure no single point of failure</li>
+        </ul>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span>📡</span><h2>Live Feed</h2></h2></div>
+      <div class="card-body">
+        <p class="text-sm text-muted mb-16">Results auto-refresh every 30 seconds.</p>
+        <div class="terminal" id="term-results" style="max-height:160px">Loading raw C++ output…</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/api.js"></script>
+<script src="/static/js/results.js"></script>
+{% endblock %}

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Home — National Blockchain Voting System{% endblock %}
+{% block content %}
+<div class="page-wrap">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-badge">🔒 Blockchain Secured · Encrypted</div>
+    <h1>National Blockchain<br>Voting System</h1>
+    <p>A tamper-proof, AES-256 encrypted, blockchain-based national election platform with biometric verification and real-time audit trail.</p>
+  </div>
+
+  <!-- System status -->
+  <div class="status-bar" id="status-bar">
+    <div class="status-item"><div class="dot yellow" id="dot-admin"></div><span id="lbl-admin">Checking admin.exe…</span></div>
+    <div class="status-item"><div class="dot yellow" id="dot-agent"></div><span id="lbl-agent">Checking agent.exe…</span></div>
+    <div class="status-item"><div class="dot yellow" id="dot-voter"></div><span id="lbl-voter">Checking voter.exe…</span></div>
+    <div class="status-item"><div class="dot yellow" id="dot-chain"></div><span id="lbl-chain">Blockchain…</span></div>
+    <div style="margin-left:auto" class="text-sm text-muted" id="ver-label"></div>
+  </div>
+
+  <!-- Role cards -->
+  <div class="role-grid">
+    <a href="/admin" class="role-card admin">
+      <div class="icon">🛡️</div>
+      <h3>Admin Dashboard</h3>
+      <p>Load voter files, manage candidates, toggle voting day, verify blockchain integrity, view live results.</p>
+      <div class="arrow">Go to Admin Panel →</div>
+    </a>
+    <a href="/agent" class="role-card agent">
+      <div class="icon">🧑‍💼</div>
+      <h3>Polling Agent</h3>
+      <p>Authenticate voters with biometric fingerprint and issue one-time passcodes for secure voting authorization.</p>
+      <div class="arrow">Go to Agent Panel →</div>
+    </a>
+    <a href="/voter" class="role-card voter">
+      <div class="icon">🗳️</div>
+      <h3>Voter Portal</h3>
+      <p>Register, log in, cast your encrypted vote, and verify your ballot is recorded immutably on the blockchain.</p>
+      <div class="arrow">Go to Voter Portal →</div>
+    </a>
+    <a href="/results" class="role-card results">
+      <div class="icon">📊</div>
+      <h3>Live Results</h3>
+      <p>Real-time vote tallies powered directly from the encrypted blockchain — transparent and verifiable by anyone.</p>
+      <div class="arrow">View Live Results →</div>
+    </a>
+  </div>
+
+  <!-- How it works -->
+  <div class="card mb-16">
+    <div class="card-header">
+      <span>🔗</span>
+      <h2>How the System Works</h2>
+    </div>
+    <div class="card-body">
+      <div class="three-col" style="gap:28px">
+        <div>
+          <h3>1. Admin Setup</h3>
+          <p class="mt-8 text-sm">Admin loads the eligible voter file, adds candidates, and opens Voting Day. Every action is recorded as an encrypted blockchain block.</p>
+        </div>
+        <div>
+          <h3>2. Registration & OTP</h3>
+          <p class="mt-8 text-sm">Voters register with their ID and fingerprint. At the polling station, an Agent verifies biometrics and issues a one-time 6-digit code.</p>
+        </div>
+        <div>
+          <h3>3. Encrypted Vote</h3>
+          <p class="mt-8 text-sm">Voters log in with their secret key, enter OTP, select a candidate. Vote is AES-256 encrypted and added as an immutable blockchain block.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Security features -->
+  <div class="card" style="margin-bottom:40px">
+    <div class="card-header"><span>🔐</span><h2>Security Architecture</h2></div>
+    <div class="card-body">
+      <div class="two-col">
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:10px">
+          <li class="text-sm">✅ <strong>AES-256-CBC</strong> encryption for all blockchain data</li>
+          <li class="text-sm">✅ <strong>SHA-256</strong> block hashing (Proof-of-Work)</li>
+          <li class="text-sm">✅ <strong>CRYPTO_memcmp</strong> constant-time credential comparison</li>
+          <li class="text-sm">✅ <strong>OTP stored as hash</strong> — plaintext never persisted</li>
+          <li class="text-sm">✅ <strong>OTP invalidated</strong> immediately after use</li>
+          <li class="text-sm">✅ <strong>Biometric fingerprint hash</strong> — never stored raw</li>
+        </ul>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:10px">
+          <li class="text-sm">✅ <strong>Rate limiting</strong> on all sensitive endpoints</li>
+          <li class="text-sm">✅ <strong>Session tokens</strong> with 30-minute expiry</li>
+          <li class="text-sm">✅ <strong>P2P consensus</strong> across distributed nodes</li>
+          <li class="text-sm">✅ <strong>Chain integrity validation</strong> — tamper detection</li>
+          <li class="text-sm">✅ <strong>C++ core</strong> — no Python in the voting logic path</li>
+          <li class="text-sm">✅ <strong>Activity log</strong> — every action audited with timestamp</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  fetch('/api/status')
+    .then(r => r.json())
+    .then(data => {
+      const exes = data.executables || {};
+      function setDot(id, lbl, ok, label) {
+        document.getElementById(id).className = 'dot ' + (ok ? 'green' : 'red');
+        document.getElementById(lbl).textContent = label + (ok ? ' ✓' : ' ✗');
+      }
+      setDot('dot-admin','lbl-admin', exes.admin, 'admin.exe');
+      setDot('dot-agent','lbl-agent', exes.agent, 'agent.exe');
+      setDot('dot-voter','lbl-voter', exes.voter, 'voter.exe');
+      setDot('dot-chain','lbl-chain', exes.chain, 'Blockchain');
+      document.getElementById('ver-label').textContent = 'v' + data.version;
+    })
+    .catch(() => {
+      ['dot-admin','dot-agent','dot-voter','dot-chain'].forEach(id =>
+        document.getElementById(id).className = 'dot red');
+    });
+</script>
+{% endblock %}

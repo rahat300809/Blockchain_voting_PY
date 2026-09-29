@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Voter Portal — NatVote 4.0{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="page-header">
+    <div class="breadcrumb"><a href="/">Home</a> / Voter Portal</div>
+    <h1>Voter Portal</h1>
+    <p>Register, log in, cast your encrypted vote, and verify your ballot on the blockchain.</p>
+  </div>
+
+  <!-- Tabs for Register vs Login -->
+  <div id="auth-panel">
+    <div class="tabs" style="max-width:600px">
+      <button class="tab-btn active" data-tab="register">New Registration</button>
+      <button class="tab-btn" data-tab="login">Login &amp; Vote</button>
+    </div>
+
+    <!-- Register -->
+    <div class="tab-panel active" data-panel="register" style="max-width:500px">
+      <div class="card">
+        <div class="card-header"><span>📝</span><h2>Register as Voter</h2></div>
+        <div class="card-body">
+          <div class="alert alert-info text-sm">
+            ℹ️ Your Voter Registration Number and Fingerprint must match the official voter roll loaded by the Admin.
+          </div>
+          <div id="reg-alert" class="mt-16"></div>
+          <div class="form-group mt-16">
+            <label for="reg-voter-num">Voter Registration Number</label>
+            <input type="text" id="reg-voter-num" placeholder="e.g. BD001" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label for="reg-fp">Fingerprint Code</label>
+            <input type="text" id="reg-fp" placeholder="4-digit code" maxlength="10" autocomplete="off">
+          </div>
+          <button class="btn btn-primary btn-full" id="btn-register">
+            Register via C++ Core
+          </button>
+
+          <!-- Secret key display -->
+          <div id="secret-display" class="hidden mt-16">
+            <div class="secret-box">
+              <h3>⚠️ Your Secret Key — Save This!</h3>
+              <p class="text-sm mt-8">This key is required to log in and cast your vote. It is <strong>never stored on the blockchain</strong>. If you lose it, you cannot vote.</p>
+              <div class="key-value" id="secret-key-val"></div>
+              <button class="btn btn-outline btn-sm mt-8" id="btn-copy-key">📋 Copy Key</button>
+            </div>
+          </div>
+
+          <div class="terminal mt-16" id="term-reg">Ready.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Login -->
+    <div class="tab-panel" data-panel="login" style="max-width:500px">
+      <div class="card">
+        <div class="card-header"><span>🔐</span><h2>Voter Login</h2></div>
+        <div class="card-body">
+          <div id="login-alert"></div>
+          <div class="form-group">
+            <label for="secret-input">Secret Key</label>
+            <input type="password" id="secret-input" placeholder="Your secret key (SEC_...)" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label for="login-fp">Fingerprint Code</label>
+            <input type="text" id="login-fp" placeholder="4-digit code" maxlength="10" autocomplete="off">
+          </div>
+          <button class="btn btn-primary btn-full" id="btn-voter-login">Login via C++ Core</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Voter Dashboard (post-login) -->
+  <div id="voter-dashboard" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+      <div class="flex items-center gap-12">
+        <span class="badge badge-green">● Authenticated</span>
+        <span class="text-sm text-muted font-mono" id="pub-addr-label"></span>
+      </div>
+      <button class="btn btn-outline btn-sm" id="btn-voter-logout">Logout</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="cast">Cast Vote</button>
+      <button class="tab-btn" data-tab="verify">Verify My Vote</button>
+    </div>
+
+    <!-- Cast Vote tab -->
+    <div class="tab-panel active" data-panel="cast">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header"><span>🗳️</span><h2>Cast Your Vote</h2></div>
+          <div class="card-body">
+            <div id="vote-alert"></div>
+            <div class="form-group">
+              <label for="otp-input">6-Digit OTP (from Polling Agent)</label>
+              <input type="text" id="otp-input" placeholder="123456" maxlength="6" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="fp-input">Fingerprint Code (confirm identity)</label>
+              <input type="text" id="fp-input" placeholder="4-digit code" maxlength="10" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label>Select Candidate</label>
+              <select id="cand-select">
+                <option value="">Loading candidates…</option>
+              </select>
+            </div>
+            <button class="btn btn-success btn-full" id="btn-cast-vote">
+              Cast Encrypted Vote via C++ Core
+            </button>
+            <div class="terminal mt-16" id="term-vote">Ready.</div>
+          </div>
+        </div>
+
+        <!-- Candidate list -->
+        <div class="card">
+          <div class="card-header"><span>🧑</span><h2>Registered Candidates</h2></div>
+          <div class="card-body" id="candidate-list">
+            <p class="text-muted text-sm">Loading candidates…</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Verify Vote tab -->
+    <div class="tab-panel" data-panel="verify">
+      <div class="card" style="max-width:600px">
+        <div class="card-header"><span>🔍</span><h2>Verify My Vote on Blockchain</h2></div>
+        <div class="card-body">
+          <p class="text-sm mb-16">Confirm your vote is immutably recorded. The C++ core will scan every blockchain block for your public address.</p>
+          <div class="form-group">
+            <label for="verify-fp">Fingerprint (to confirm identity)</label>
+            <input type="text" id="verify-fp" placeholder="4-digit code" maxlength="10" autocomplete="off">
+          </div>
+          <button class="btn btn-primary" id="btn-verify-vote">Verify via C++ Core</button>
+          <div class="terminal mt-16" id="term-verify">Ready.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/api.js"></script>
+<script src="/static/js/voter.js"></script>
+{% endblock %}

@@ -1,7 +1,14 @@
+# Python bytecode & cache
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Local SQLite databases & debug dumps
+*.db
 voting_system.db
+voting_web.db
 hi.txt
+
+# IDE / Editor folders
 .vscode/
 .idea/

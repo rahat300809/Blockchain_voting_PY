@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — NatVote 4.0{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="page-header">
+    <div class="breadcrumb"><a href="/">Home</a> / Admin Dashboard</div>
+    <h1>Admin Dashboard</h1>
+    <p>Manage elections, voters, candidates, and blockchain integrity.</p>
+  </div>
+
+  <!-- Login -->
+  <div id="login-panel">
+    <div class="card" style="max-width:420px;margin:0 auto">
+      <div class="card-header"><span>🛡️</span><h2>Admin Login</h2></div>
+      <div class="card-body">
+        <div id="login-alert"></div>
+        <div class="form-group">
+          <label for="admin-user">Admin ID</label>
+          <input type="text" id="admin-user" placeholder="admin" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="admin-pass">Password</label>
+          <input type="password" id="admin-pass" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary btn-full" id="btn-admin-login">
+          <span id="login-btn-text">Sign In</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dashboard (hidden until login) -->
+  <div id="dashboard" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+      <div class="flex items-center gap-12">
+        <span class="badge badge-green">● Session Active</span>
+        <span class="text-sm text-muted">Logged in as Admin</span>
+      </div>
+      <button class="btn btn-outline btn-sm" id="btn-logout">Logout</button>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="voters">Voter File</button>
+      <button class="tab-btn" data-tab="candidates">Candidates</button>
+      <button class="tab-btn" data-tab="results">Live Results</button>
+      <button class="tab-btn" data-tab="integrity">Integrity</button>
+      <button class="tab-btn" data-tab="audit">Audit</button>
+      <button class="tab-btn" data-tab="danger">⚠ Reset</button>
+      <button class="tab-btn" data-tab="logs">Activity Log</button>
+    </div>
+
+    <!-- Voter File tab -->
+    <div class="tab-panel active" data-panel="voters">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header"><span>📂</span><h2>Load Voter File</h2></div>
+          <div class="card-body">
+            <p class="text-sm mb-16">Upload the eligible voter list (ID + fingerprint pairs). Each row: <code class="font-mono">VoterID Fingerprint</code></p>
+            <div class="form-group">
+              <label>Voter File Path</label>
+              <input type="text" id="voter-file-path" placeholder="data.txt" value="data.txt">
+            </div>
+            <button class="btn btn-primary btn-full" id="btn-load-voters">Load Voter File via C++ Core</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span>📅</span><h2>Voting Day Control</h2></div>
+          <div class="card-body">
+            <p class="text-sm mb-16">Toggle whether the election is open for voting. This is written as an encrypted blockchain block.</p>
+            <button class="btn btn-primary btn-full" id="btn-toggle-voting">Toggle Voting Day (ON/OFF)</button>
+          </div>
+        </div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-header"><span>💻</span><h2>C++ Output</h2></div>
+        <div class="card-body"><div class="terminal" id="term-voters">Ready. Click an action above.</div></div>
+      </div>
+    </div>
+
+    <!-- Candidates tab -->
+    <div class="tab-panel" data-panel="candidates">
+      <div class="card" style="max-width:480px">
+        <div class="card-header"><span>🧑</span><h2>Add Candidate</h2></div>
+        <div class="card-body">
+          <div id="cand-alert"></div>
+          <div class="form-group">
+            <label>Candidate Full Name</label>
+            <input type="text" id="cand-name" placeholder="e.g. Rafiqul Islam" maxlength="100">
+          </div>
+          <button class="btn btn-primary btn-full" id="btn-add-cand">Add Candidate via C++ Core</button>
+          <div class="terminal mt-16" id="term-cand">Ready.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results tab -->
+    <div class="tab-panel" data-panel="results">
+      <div class="card">
+        <div class="card-header"><span>📊</span><h2>Live Results</h2></div>
+        <div class="card-body">
+          <button class="btn btn-outline btn-sm" id="btn-refresh-results" style="margin-bottom:20px">↻ Refresh</button>
+          <div id="results-chart">
+            <p class="text-muted text-sm">Loading results…</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Integrity tab -->
+    <div class="tab-panel" data-panel="integrity">
+      <div class="card" style="max-width:600px">
+        <div class="card-header"><span>🔍</span><h2>Blockchain Integrity Verification</h2></div>
+        <div class="card-body">
+          <p class="text-sm mb-16">Runs the C++ core's full chain validation — re-decrypts every block, checks SHA-256 hashes, verifies index ordering and prevHash linkage.</p>
+          <button class="btn btn-primary" id="btn-verify">Run Integrity Check via C++ Core</button>
+          <div class="terminal mt-16" id="term-integrity">Awaiting scan…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Audit tab -->
+    <div class="tab-panel" data-panel="audit">
+      <div class="card">
+        <div class="card-header"><span>📋</span><h2>Full Blockchain Audit Ledger</h2></div>
+        <div class="card-body">
+          <button class="btn btn-outline" id="btn-audit">Generate Audit via C++ Core</button>
+          <div class="terminal mt-16" id="term-audit" style="max-height:400px">Awaiting…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Danger tab -->
+    <div class="tab-panel" data-panel="danger">
+      <div class="alert alert-warn">⚠️ <strong>Warning:</strong> These operations are destructive and irreversible. Use only with explicit authority.</div>
+      <div class="three-col">
+        <div class="card">
+          <div class="card-body">
+            <h3>Reset Votes Only</h3>
+            <p class="text-sm mt-8">Removes all vote records and OTPs but keeps voters and candidates.</p>
+            <button class="btn btn-danger btn-full mt-16" id="btn-reset-votes">Reset Votes</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <h3>Reset All (Candidates + Votes)</h3>
+            <p class="text-sm mt-8">Removes all candidates, votes, and OTPs. Voter registrations preserved.</p>
+            <button class="btn btn-danger btn-full mt-16" id="btn-reset-all">Reset Candidates + Votes</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <h3>Factory Reset</h3>
+            <p class="text-sm mt-8">Wipes the entire blockchain. Complete fresh start. Unrecoverable.</p>
+            <button class="btn btn-danger btn-full mt-16" id="btn-factory">Factory Reset</button>
+          </div>
+        </div>
+      </div>
+      <div class="terminal mt-16" id="term-danger">Ready.</div>
+    </div>
+
+    <!-- Activity Log tab -->
+    <div class="tab-panel" data-panel="logs">
+      <div class="card">
+        <div class="card-header"><span>📜</span><h2>Activity Log</h2></div>
+        <div class="card-body">
+          <button class="btn btn-outline btn-sm mb-16" id="btn-refresh-logs">↻ Refresh Log</button>
+          <div class="table-wrap">
+            <table id="log-table">
+              <thead><tr><th>Timestamp</th><th>Role</th><th>Action</th><th>Details</th><th>Status</th><th>IP</th></tr></thead>
+              <tbody id="log-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /dashboard -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/api.js"></script>
+<script src="/static/js/admin.js"></script>
+{% endblock %}

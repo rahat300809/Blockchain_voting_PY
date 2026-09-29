@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Polling Agent — NatVote 4.0{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="page-header">
+    <div class="breadcrumb"><a href="/">Home</a> / Polling Agent</div>
+    <h1>Polling Agent Panel</h1>
+    <p>Verify voter identity and issue one-time passcodes for authorized voting.</p>
+  </div>
+
+  <!-- Login -->
+  <div id="login-panel">
+    <div class="card" style="max-width:420px;margin:0 auto">
+      <div class="card-header"><span>🧑‍💼</span><h2>Agent Login</h2></div>
+      <div class="card-body">
+        <div id="login-alert"></div>
+        <div class="form-group">
+          <label>Agent ID</label>
+          <input type="text" id="agent-user" placeholder="agent" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="agent-pass" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary btn-full" id="btn-agent-login">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboard" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
+      <span class="badge badge-blue">● Agent Session Active</span>
+      <button class="btn btn-outline btn-sm" id="btn-logout">Logout</button>
+    </div>
+
+    <div class="two-col">
+      <!-- Issue OTP form -->
+      <div class="card">
+        <div class="card-header"><span>🔑</span><h2>Issue Voter OTP</h2></div>
+        <div class="card-body">
+          <div class="alert alert-info text-sm">
+            ℹ️ Verify the voter's physical ID and fingerprint before issuing an OTP. The OTP is valid for 5 minutes.
+          </div>
+          <div id="otp-alert"></div>
+          <div class="form-group mt-16">
+            <label for="voter-num">Voter Registration Number</label>
+            <input type="text" id="voter-num" placeholder="e.g. BD001" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label for="voter-fp">Biometric Fingerprint Code</label>
+            <input type="text" id="voter-fp" placeholder="4-digit fingerprint code" maxlength="10" autocomplete="off">
+          </div>
+          <button class="btn btn-primary btn-full" id="btn-issue-otp">
+            Verify &amp; Issue OTP via C++ Core
+          </button>
+        </div>
+      </div>
+
+      <!-- OTP result -->
+      <div class="card">
+        <div class="card-header"><span>📤</span><h2>Issued OTP</h2></div>
+        <div class="card-body">
+          <div id="otp-result-empty" class="text-muted text-sm text-center" style="padding:40px 0">
+            Issue an OTP to see the code here.
+          </div>
+          <div id="otp-display" class="hidden">
+            <div class="otp-display">
+              <span class="otp-label">One-Time Passcode</span>
+              <span class="otp-code" id="otp-code">------</span>
+              <span class="otp-label">Share this code verbally with the voter</span>
+            </div>
+            <div class="alert alert-warn mt-16 text-sm">
+              ⏱️ <span id="otp-timer-label">Valid for 5 minutes. Expires in: <strong id="countdown">5:00</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- C++ output -->
+    <div class="card mt-16">
+      <div class="card-header"><span>💻</span><h2>C++ Core Output</h2></div>
+      <div class="card-body"><div class="terminal" id="term-agent">Ready. Issue an OTP above.</div></div>
+    </div>
+
+    <!-- Recent OTPs -->
+    <div class="card mt-16">
+      <div class="card-header"><span>📋</span><h2>Session OTP History</h2></div>
+      <div class="card-body">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Voter #</th><th>OTP (masked)</th><th>Issued At</th></tr></thead>
+            <tbody id="otp-history"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/api.js"></script>
+<script src="/static/js/agent.js"></script>
+{% endblock %}
