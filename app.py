@@ -132,15 +132,28 @@ def db_recent_logs(n=50):
 def sha256(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
+# ── P2P multi-node bridge (permissioned blockchain network) ───────────────
+# Seed daemon listens on 9011; each role briefly joins, syncs, mutates, gossips.
+P2P_ENABLED = os.environ.get("VOTING_P2P", "1").strip() not in ("0", "false", "False")
+P2P_SEED    = os.environ.get("VOTING_P2P_SEED", "127.0.0.1:9011")
+P2P_PORTS   = {
+    "admin": os.environ.get("VOTING_P2P_ADMIN_PORT", "9012"),
+    "agent": os.environ.get("VOTING_P2P_AGENT_PORT", "9013"),
+    "voter": os.environ.get("VOTING_P2P_VOTER_PORT", "9014"),
+}
+
 # ── C++ bridge ────────────────────────────────────────────────────────────
-def run_cpp(exe: str, inputs: list, timeout: int = 45) -> tuple[str, bool]:
+def run_cpp(exe: str, inputs: list, timeout: int = 60, role: str = "admin") -> tuple[str, bool]:
     """Run a C++ executable with piped stdin, return (output, success)."""
     if not os.path.exists(exe):
         return f"[ERROR] Executable not found: {os.path.basename(exe)}", False
     inp = "\n".join(str(x) for x in inputs) + "\n"
+    cmd = [exe]
+    if P2P_ENABLED and role in P2P_PORTS:
+        cmd += ["--port", P2P_PORTS[role], "--peers", P2P_SEED]
     try:
         proc = subprocess.Popen(
-            [exe],
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -149,6 +162,8 @@ def run_cpp(exe: str, inputs: list, timeout: int = 45) -> tuple[str, bool]:
         )
         out, err = proc.communicate(input=inp.encode("utf-8"), timeout=timeout)
         text = out.decode("utf-8", errors="replace")
+        if err:
+            text += "\n" + err.decode("utf-8", errors="replace")
         # BUG-23 FIX: use exit code + specific keyword matching
         ok = proc.returncode == 0 or any(
             w in text for w in ["[SUCCESS]", "[OK]", "CLEAN", "Chain is CLEAN",
@@ -367,7 +382,7 @@ def agent_login():
     password = data.get("password", "")
     ip       = request.remote_addr
 
-    out, ok = run_cpp(AGENT_EXE, [username, password, "2"])
+    out, ok = run_cpp(AGENT_EXE, [username, password, "2"], role="agent")
     if ok or "DASHBOARD" in out or "[OK]" in out or "Polling Agent" in out:
         token = create_session_token("agent_sessions", ip=ip)
         session["token"] = token
@@ -389,7 +404,7 @@ def agent_issue_otp():
     if not voter_num or not fingerprint:
         return jsonify({"ok": False, "msg": "Voter number and fingerprint are required"})
 
-    out, _ = run_cpp(AGENT_EXE, ["agent", "agentpass", "1", voter_num, fingerprint, "2"])
+    out, _ = run_cpp(AGENT_EXE, ["agent", "agentpass", "1", voter_num, fingerprint, "2"], role="agent")
     otp    = parse_otp(out)
     ok     = bool(otp)
     db_log("AGENT", "Issue OTP", voter_num, ok, ip)
@@ -419,7 +434,7 @@ def voter_register():
     if not voter_num or not fingerprint:
         return jsonify({"ok": False, "msg": "Voter number and fingerprint required"})
 
-    out, _ = run_cpp(VOTER_EXE, ["1", voter_num, fingerprint, "n", "3"])
+    out, _ = run_cpp(VOTER_EXE, ["1", voter_num, fingerprint, "n", "3"], role="voter")
     secret  = parse_secret_key(out)
     ok      = bool(secret)
 
@@ -444,7 +459,7 @@ def voter_login():
         ("VOTING_ROOT" + secret + "STABLE_ADDR").encode()).hexdigest()
 
     # Verify by trying to access voter dashboard
-    out, ok = run_cpp(VOTER_EXE, ["2", secret, fingerprint, "5", "3"])
+    out, ok = run_cpp(VOTER_EXE, ["2", secret, fingerprint, "5", "3"], role="voter")
     if ok or "Login successful" in out or "DASHBOARD" in out:
         token = create_session_token("voter_sessions",
                                      extra={"voter_pub": voter_pub, "secret_key": secret},
@@ -459,7 +474,7 @@ def voter_login():
 @app.route("/api/voter/candidates", methods=["GET"])
 def voter_candidates():
     """Public endpoint — anyone can see candidates."""
-    out, _ = run_cpp(VOTER_EXE, ["2", "DUMMY_KEY", "0000", "2", "5", "3"])
+    out, _ = run_cpp(VOTER_EXE, ["2", "DUMMY_KEY", "0000", "2", "5", "3"], role="voter")
     candidates = []
     for line in out.splitlines():
         m = re.match(r'\s+-\s+(.+)', line)
@@ -484,7 +499,8 @@ def voter_cast_vote():
         return jsonify({"ok": False, "msg": "Fingerprint required to cast vote"})
 
     out, ok = run_cpp(VOTER_EXE,
-                      ["2", secret, fingerprint, "1", otp, str(cand_idx), "5", "3"])
+                      ["2", secret, fingerprint, "1", otp, str(cand_idx), "5", "3"],
+                      role="voter")
     db_log("VOTER", "Cast Vote", f"cand #{cand_idx}", ok, ip)
     return jsonify({"ok": ok, "output": out})
 
@@ -495,7 +511,7 @@ def voter_verify():
     secret = s["secret_key"]
     data   = request.get_json(force=True) or {}
     fp     = data.get("fingerprint", "").strip()
-    out, ok = run_cpp(VOTER_EXE, ["2", secret, fp, "3", "5", "3"])
+    out, ok = run_cpp(VOTER_EXE, ["2", secret, fp, "3", "5", "3"], role="voter")
     db_log("VOTER", "Verify Vote", "", ok, request.remote_addr)
     return jsonify({"ok": ok, "output": out})
 
@@ -521,15 +537,24 @@ def public_results():
 
 @app.route("/api/status", methods=["GET"])
 def status():
+    seed_port = P2P_SEED.rsplit(":", 1)[-1] if P2P_SEED else "9011"
+    chain_candidates = [
+        os.path.join(BASE_DIR, "election_data.enc"),
+        os.path.join(BASE_DIR, f"election_data_{seed_port}.enc"),
+        os.path.join(BASE_DIR, f"election_data_{P2P_PORTS['admin']}.enc"),
+    ]
     exes = {
         "admin":  os.path.exists(ADMIN_EXE),
         "agent":  os.path.exists(AGENT_EXE),
         "voter":  os.path.exists(VOTER_EXE),
         "data":   os.path.exists(VOTER_FILE),
-        "chain":  os.path.exists(os.path.join(BASE_DIR, "election_data.enc"))
+        "chain":  any(os.path.exists(p) for p in chain_candidates),
+        "p2p":    P2P_ENABLED,
+        "p2p_seed": P2P_SEED,
     }
     return jsonify({"ok": True, "executables": exes,
-                    "version": "4.0", "timestamp": datetime.now().isoformat()})
+                    "version": "4.1-p2p", "timestamp": datetime.now().isoformat(),
+                    "model": "permissioned-private-blockchain"})
 
 # ═══════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":

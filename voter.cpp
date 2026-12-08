@@ -7,6 +7,12 @@ int main(int argc, char* argv[])
     Blockchain bc(argc, argv);
     bc.load_blockchain();
 
+    if(bc.is_daemon_requested(argc, argv))
+    {
+        bc.run_daemon_forever();
+        return 0;
+    }
+
     while(true)
     {
         cout<<"\n=============================================="<<endl;
@@ -27,22 +33,16 @@ int main(int argc, char* argv[])
         }
 
         if(choice==1)
-        {
             user_registration(bc);
-        }
         else if(choice==2)
-        {
             user_login(bc);
-        }
         else if(choice==3)
         {
             cout<<">>> Goodbye."<<endl;
             break;
         }
         else
-        {
             cout<<">>> Invalid option."<<endl;
-        }
     }
 
     return 0;

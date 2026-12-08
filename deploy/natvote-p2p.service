@@ -1,0 +1,18 @@
+[Unit]
+Description=NatVote P2P Blockchain Seed Node
+After=network.target
+Before=natvote.service
+
+[Service]
+Type=simple
+User=rahat
+Group=rahat
+WorkingDirectory=/home/rahat/Blockchain_voting
+ExecStart=/home/rahat/Blockchain_voting/admin --port 9011 --daemon
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,9 +1,16 @@
-# NatVote 4.0 — Complete Dataflow, Blockchain & Anti-Leakage Specification
+# NatVote 4.1 — Complete Dataflow, Blockchain & Anti-Leakage Specification
 
 **Research / implementation reference for the Blockchain Voting System**  
 **Live deployment:** [https://veloraa.eu.cc/voting/](https://veloraa.eu.cc/voting/)  
 **Repository:** [github.com/rahat300809/Blockchain_voting_PY](https://github.com/rahat300809/Blockchain_voting_PY)  
-**Author:** MD. RAHAT MAHAMUD ([@rahat300809](https://github.com/rahat300809))
+**Author:** MD. RAHAT MAHAMUD ([@rahat300809](https://github.com/rahat300809))  
+**Bangla guide:** [HOW_IT_WORKS_BN.md](./HOW_IT_WORKS_BN.md) — *কি বলবেন / কিভাবে কাজ করে*
+
+### Accurate claim (use this in papers)
+This is a **permissioned private / application-level blockchain** voting prototype (hash-linked AES-256 ledger + multi-node P2P sync + HTTPS UI).  
+It is **not** a public permissionless chain like Bitcoin/Ethereum.
+
+**v4.1 networking:** systemd seed node `admin --port 9011 --daemon`; Flask role bridges join on ports `9012/9013/9014` with `--peers 127.0.0.1:9011` so every vote/admin mutation syncs over the P2P gossip channel.
 
 This document is written so it can be cited or paraphrased in a research paper. It enumerates **every dataflow hop**, **every cryptographic transform**, **every on-chain record**, and **what is / is not leaked** at each layer.
 

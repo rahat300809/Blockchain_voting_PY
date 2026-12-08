@@ -599,6 +599,7 @@ public:
           listen_socket(INVALID_SOCKET), is_listening(false),
           node_port(""), blockchain_file_name(BLOCKCHAIN_FILE)
     {
+        string chain_file_override;
         for(int i = 1; i < argc; i++)
         {
             string arg = argv[i];
@@ -612,17 +613,45 @@ public:
                 while(getline(ss, peer, ','))
                     if(!peer.empty()) peer_ports.push_back(peer);
             }
+            else if(arg == "--chain-file" && i+1 < argc)
+                chain_file_override = argv[++i];
         }
 
         if(!node_port.empty())
         {
-            blockchain_file_name = "election_data_" + node_port + ".enc";
+            blockchain_file_name = chain_file_override.empty()
+                ? ("election_data_" + node_port + ".enc")
+                : chain_file_override;
             init_winsock();
             start_p2p_listener();
             this_thread::sleep_for(chrono::milliseconds(200));
             connect_to_peers();
             sync_chain_from_peers();
+            // Allow async BLOCK_RESP/GOSSIP to land before role logic runs
+            if(!peer_ports.empty())
+                this_thread::sleep_for(chrono::milliseconds(1200));
         }
+        else if(!chain_file_override.empty())
+        {
+            blockchain_file_name = chain_file_override;
+        }
+    }
+
+    bool is_daemon_requested(int argc, char* argv[])
+    {
+        for(int i = 1; i < argc; i++)
+            if(string(argv[i]) == "--daemon") return true;
+        return false;
+    }
+
+    void run_daemon_forever()
+    {
+        cout << ">>> [P2P DAEMON] Seed node online on port "
+             << (node_port.empty() ? string("(none)") : node_port)
+             << " file=" << blockchain_file_name << endl;
+        cout << ">>> Holding process for blockchain gossip/sync. Ctrl+C to stop." << endl;
+        while(true)
+            this_thread::sleep_for(chrono::seconds(30));
     }
 
     ~Blockchain()
