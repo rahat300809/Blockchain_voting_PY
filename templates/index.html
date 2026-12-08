@@ -21,25 +21,25 @@
 
   <!-- Role cards -->
   <div class="role-grid">
-    <a href="/admin" class="role-card admin">
+    <a href="{{ url_for('admin_page') }}" class="role-card admin">
       <div class="icon">🛡️</div>
       <h3>Admin Dashboard</h3>
       <p>Load voter files, manage candidates, toggle voting day, verify blockchain integrity, view live results.</p>
       <div class="arrow">Go to Admin Panel →</div>
     </a>
-    <a href="/agent" class="role-card agent">
+    <a href="{{ url_for('agent_page') }}" class="role-card agent">
       <div class="icon">🧑‍💼</div>
       <h3>Polling Agent</h3>
       <p>Authenticate voters with biometric fingerprint and issue one-time passcodes for secure voting authorization.</p>
       <div class="arrow">Go to Agent Panel →</div>
     </a>
-    <a href="/voter" class="role-card voter">
+    <a href="{{ url_for('voter_page') }}" class="role-card voter">
       <div class="icon">🗳️</div>
       <h3>Voter Portal</h3>
       <p>Register, log in, cast your encrypted vote, and verify your ballot is recorded immutably on the blockchain.</p>
       <div class="arrow">Go to Voter Portal →</div>
     </a>
-    <a href="/results" class="role-card results">
+    <a href="{{ url_for('results_page') }}" class="role-card results">
       <div class="icon">📊</div>
       <h3>Live Results</h3>
       <p>Real-time vote tallies powered directly from the encrypted blockchain — transparent and verifiable by anyone.</p>
@@ -101,7 +101,8 @@
 
 {% block scripts %}
 <script>
-  fetch('/api/status')
+  const base = window.APP_BASE || '';
+  fetch(base + '/api/status')
     .then(r => r.json())
     .then(data => {
       const exes = data.executables || {};
@@ -109,9 +110,9 @@
         document.getElementById(id).className = 'dot ' + (ok ? 'green' : 'red');
         document.getElementById(lbl).textContent = label + (ok ? ' ✓' : ' ✗');
       }
-      setDot('dot-admin','lbl-admin', exes.admin, 'admin.exe');
-      setDot('dot-agent','lbl-agent', exes.agent, 'agent.exe');
-      setDot('dot-voter','lbl-voter', exes.voter, 'voter.exe');
+      setDot('dot-admin','lbl-admin', exes.admin, 'admin');
+      setDot('dot-agent','lbl-agent', exes.agent, 'agent');
+      setDot('dot-voter','lbl-voter', exes.voter, 'voter');
       setDot('dot-chain','lbl-chain', exes.chain, 'Blockchain');
       document.getElementById('ver-label').textContent = 'v' + data.version;
     })

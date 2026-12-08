@@ -26,17 +26,48 @@ from flask_limiter.util import get_remote_address
 # ── App setup ─────────────────────────────────────────────────────────────
 BASE_DIR    = os.path.dirname(os.path.abspath(__file__))
 DB_PATH     = os.path.join(BASE_DIR, "voting_web.db")
-ADMIN_EXE   = os.path.join(BASE_DIR, "admin.exe")
-AGENT_EXE   = os.path.join(BASE_DIR, "agent.exe")
-VOTER_EXE   = os.path.join(BASE_DIR, "voter.exe")
 VOTER_FILE  = os.path.join(BASE_DIR, "data.txt")
 WIN_FLAG    = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+URL_PREFIX  = os.environ.get("VOTING_URL_PREFIX", "/voting").rstrip("/") or ""
+
+def _bin(name: str) -> str:
+    """Resolve admin/agent/voter binary for Windows (.exe) or Linux."""
+    win = os.path.join(BASE_DIR, f"{name}.exe")
+    nix = os.path.join(BASE_DIR, name)
+    if sys.platform == "win32":
+        return win if os.path.exists(win) else nix
+    return nix if os.path.exists(nix) else win
+
+ADMIN_EXE = _bin("admin")
+AGENT_EXE = _bin("agent")
+VOTER_EXE = _bin("voter")
 
 app = Flask(__name__)
-app.secret_key = secrets.token_hex(32)
+app.secret_key = os.environ.get("VOTING_SECRET_KEY", secrets.token_hex(32))
 app.config["SESSION_COOKIE_HTTPONLY"]  = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_PATH"] = URL_PREFIX + "/" if URL_PREFIX else "/"
+app.config["APPLICATION_ROOT"] = URL_PREFIX or "/"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=30)
+
+class _PrefixMiddleware:
+    """Serve the app under /voting when reverse-proxied."""
+    def __init__(self, wsgi_app, prefix: str):
+        self.app = wsgi_app
+        self.prefix = prefix
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if path.startswith(self.prefix):
+            environ["SCRIPT_NAME"] = self.prefix
+            environ["PATH_INFO"] = path[len(self.prefix):] or "/"
+        elif path == self.prefix.rstrip("/"):
+            environ["SCRIPT_NAME"] = self.prefix
+            environ["PATH_INFO"] = "/"
+        return self.app(environ, start_response)
+
+if URL_PREFIX:
+    app.wsgi_app = _PrefixMiddleware(app.wsgi_app, URL_PREFIX)
 
 # ── Rate limiter ───────────────────────────────────────────────────────────
 limiter = Limiter(
@@ -502,9 +533,15 @@ def status():
 
 # ═══════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
+    host = os.environ.get("VOTING_HOST", "0.0.0.0")
+    port = int(os.environ.get("VOTING_PORT", "5000"))
+    prefix = URL_PREFIX or ""
     print("=" * 60)
     print("  National Blockchain Voting System v4.0")
-    print("  Running on http://127.0.0.1:5000")
+    print(f"  Binding {host}:{port}  prefix={prefix or '/'}")
+    print(f"  Local:   http://127.0.0.1:{port}{prefix}/")
+    print(f"  Network: http://<server-ip>:{port}{prefix}/")
+    print(f"  Public:  https://veloraa.eu.cc{prefix}/")
     print("=" * 60)
     get_db()  # Initialize DB on startup
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    app.run(host=host, port=port, debug=False, threaded=True)

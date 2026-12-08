@@ -1,5 +1,13 @@
 /* api.js — Shared API utilities for all pages */
 
+const APP_BASE = (typeof window !== 'undefined' && window.APP_BASE) ? window.APP_BASE : '';
+
+function apiUrl(path) {
+  if (!path) return APP_BASE || '/';
+  if (/^https?:\/\//i.test(path)) return path;
+  return APP_BASE + (path.startsWith('/') ? path : '/' + path);
+}
+
 const API = {
   async call(url, options = {}) {
     const defaults = {
@@ -11,7 +19,7 @@ const API = {
       conf.body = JSON.stringify(conf.body);
     }
     try {
-      const r = await fetch(url, conf);
+      const r = await fetch(apiUrl(url), conf);
       if (r.status === 401) {
         // Session expired
         const data = await r.json();

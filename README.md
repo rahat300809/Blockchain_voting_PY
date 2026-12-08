@@ -1,388 +1,438 @@
-# 🗳️ Blockchain-Based Voting System — C++ Backend
+# NatVote 4.0 — Blockchain Voting System
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-3.0-blue?style=flat-square" />
-  <img src="https://img.shields.io/badge/language-C++17-orange?style=flat-square" />
-  <img src="https://img.shields.io/badge/crypto-AES--256%20%2B%20SHA--256-green?style=flat-square" />
-  <img src="https://img.shields.io/badge/network-P2P%20Distributed-purple?style=flat-square" />
-  <img src="https://img.shields.io/badge/platform-Windows-blue?style=flat-square" />
-</p>
+**Live network portal:** [https://veloraa.eu.cc/voting/](https://veloraa.eu.cc/voting/)  
+**LAN:** `http://192.168.0.114/voting/`
 
-A decentralized, cryptographically secure, blockchain-based electronic voting system written in **C++17**. Supports multi-node P2P synchronization, AES-256 encryption, SHA-256 hashing with proof-of-work, OTP-gated voting, fingerprint verification, and live audit trails.
+A cryptographically hardened electronic voting stack: **C++17 blockchain core** (AES-256-CBC + SHA-256 PoW + P2P) behind a **Flask web network interface**, reverse-proxied under `/voting` on Apache + Cloudflare HTTPS.
 
 ---
 
-## 📋 Table of Contents
+## Table of contents
 
-- [Features](#-features)
-- [Architecture](#-architecture)
-- [Project Structure](#-project-structure)
-- [Prerequisites](#-prerequisites)
-- [Build Instructions](#-build-instructions)
-- [Usage Guide](#-usage-guide)
-- [P2P Multi-Node Setup](#-p2p-multi-node-setup)
-- [Blockchain Record Types](#-blockchain-record-types)
-- [Security Design](#-security-design)
-- [Changelog](#-changelog)
-- [Known Limitations](#-known-limitations)
-
----
-
-## ✨ Features
-
-| Feature | Description |
-|---------|-------------|
-| 🔐 **AES-256-CBC Encryption** | Every block on disk is encrypted with a derived 256-bit key |
-| 🔑 **SHA-256 Proof-of-Work** | Each block must have a hash starting with `0` |
-| 🌐 **P2P Distributed Network** | Multiple nodes sync and gossip blocks in real time over TCP |
-| 🧵 **Thread-Safe** | All blockchain operations protected by `recursive_mutex` |
-| 🧬 **Fingerprint Verification** | Voters verified by fingerprint hash before OTP is issued |
-| 🔢 **OTP-Gated Voting** | 6-digit time-limited OTP required to cast a vote |
-| 🗳️ **Vote Verification** | Voters can prove their vote is on the blockchain by secret key |
-| 📋 **Full Audit Ledger** | Block-by-block decoded dump, exportable to file |
-| 📅 **Voting Day Toggle** | Admin opens/closes the voting window; agent and voter enforce it |
-| 📊 **Live Results** | ASCII bar chart results with per-candidate tallies |
-| 🛡️ **Tamper Detection** | Index gaps, prevHash mismatches, and failed decryption all detected |
+1. [What this system guarantees](#1-what-this-system-guarantees)
+2. [Architecture & network dataflow](#2-architecture--network-dataflow)
+3. [Block format & on-disk encryption](#3-block-format--on-disk-encryption)
+4. [Raw C++ core — how blockchain integrity is enforced](#4-raw-c-core--how-blockchain-integrity-is-enforced)
+5. [Anti-leakage & anti-tampering design](#5-anti-leakage--anti-tampering-design)
+6. [Network interface (Flask + Apache)](#6-network-interface-flask--apache)
+7. [P2P blockchain connectivity](#7-p2p-blockchain-connectivity)
+8. [Roles, workflow & credentials](#8-roles-workflow--credentials)
+9. [Build & run](#9-build--run)
+10. [Server deployment (`veloraa.eu.cc/voting`)](#10-server-deployment-veloraaeuccvoting)
+11. [Project layout](#11-project-layout)
+12. [Known limitations](#12-known-limitations)
 
 ---
 
-## 🏗️ Architecture
+## 1. What this system guarantees
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                    SYSTEM OVERVIEW                               │
-├─────────────┬─────────────────┬─────────────────────────────────┤
-│  admin.exe  │   agent.exe     │         voter.exe               │
-│  ─────────  │  ──────────     │         ──────────              │
-│  Admin      │  Polling Agent  │  Voter Registration / Login     │
-│  Dashboard  │  Issues OTPs    │  Cast & Verify Vote             │
-└──────┬──────┴────────┬────────┴──────────┬──────────────────────┘
-       │               │                   │
-       └───────────────┴───────────────────┘
-                       │
-              ┌────────▼──────────┐
-              │    core.cpp       │
-              │  ─────────────── │
-              │  Blockchain class │
-              │  P2P Network      │
-              │  AES-256 Crypto   │
-              │  SHA-256 PoW      │
-              │  Mutex Locking    │
-              └────────┬──────────┘
-                       │
-              ┌────────▼──────────┐
-              │  election_data.enc│
-              │  (AES-256 file)   │
-              └───────────────────┘
-```
+| Guarantee | Mechanism |
+|-----------|-----------|
+| **Confidentiality of stored votes** | Every block is written with **AES-256-CBC**; random 16-byte IV prepended; key derived via iterated SHA-256 KDF |
+| **Integrity of the ledger** | Each block hash = `SHA256(index ‖ data ‖ prevHash ‖ timestamp ‖ nonce)` with PoW (`hash[0] == '0'`) |
+| **Tamper detection** | Load-time decrypt + `BLK\|` header checks + index continuity + `prevHash` linkage + re-hash validation |
+| **No raw biometric leakage** | Fingerprints stored only as `SHA256("FINGERPRINT_SALT_" + fp)` |
+| **No raw voter-ID leakage on chain** | Voter IDs stored as `SHA256("VOTER_SALT_" + id)` |
+| **OTP not kept as plaintext on chain** | OTP hashed before persistence (`OTP_SALT_`) |
+| **Credential timing safety** | Admin/agent password checks use `CRYPTO_memcmp` (constant-time) |
+| **Public HTTPS path** | Cloudflare TLS terminates at the edge; Apache proxies `/voting` to local Flask |
+| **Network isolation of core** | Flask binds `127.0.0.1:5000`; only Apache (and localhost) can reach the app process |
 
-### P2P Network Topology
-
-```
-  admin.exe          voter.exe           agent.exe
-  --port 9001  <──>  --port 9002  <──>  --port 9003
-       │                  │                  │
-       └──────────────────┴──────────────────┘
-              Gossip Protocol (TCP/127.0.0.1)
-              New block → broadcast to all peers
-              On connect → SYNC_REQ → BLOCK_REQ loop
-```
-
-### Blockchain Structure
-
-```
- GENESIS_HASH
-      │
- ┌────▼──────────────────────────────────────┐
- │ Block 0                                   │
- │  index     : 0                            │
- │  data      : CONFIG|VOTER_FILE|data.txt   │  ← AES-256 encrypted on disk
- │  prev_hash : GENESIS_HASH                 │
- │  timestamp : Mon Aug 10 23:05:01 2026     │
- │  nonce     : 47   (proof-of-work)         │
- │  hash      : 0a3f...  (starts with '0')   │
- └────┬──────────────────────────────────────┘
-      │
- ┌────▼──────────────────────────────────────┐
- │ Block 1                                   │
- │  data : ALLOWED_VOTER|sha256(VOTER_SALT_…)│
- └────┬──────────────────────────────────────┘
-      │  ... (more blocks)
-```
+This is an **educational / demonstration** voting system. Treat hardcoded demo credentials and the derived disk key as known limitations (see §12).
 
 ---
 
-## 📁 Project Structure
+## 2. Architecture & network dataflow
 
 ```
-📦 Blockchain-Based-voting-system_backend_cpp/
-├── core.cpp            ← Main library: Blockchain, Wallet, all logic
-├── admin.cpp           ← Admin entry point
-├── agent.cpp           ← Polling Agent entry point
-├── voter.cpp           ← Voter entry point
-├── attacker.cpp        ← Educational tamper-demo tool
-├── data.txt            ← Voter registry (ID + fingerprint pairs)
-├── build.sh            ← Build script (MinGW / Git Bash)
-├── election_data.enc   ← AES-256 encrypted blockchain file (runtime)
-└── README.md           ← This file
+ ┌──────────────────┐     TLS (HTTPS)      ┌─────────────────┐
+ │  Voter / Admin / │ ───────────────────▶ │  Cloudflare     │
+ │  Agent browsers  │   veloraa.eu.cc      │  (edge TLS)     │
+ └──────────────────┘                      └────────┬────────┘
+                                                    │
+                                           HTTP Host: veloraa.eu.cc
+                                                    ▼
+                                           ┌─────────────────┐
+                                           │ Apache :80      │
+                                           │ ProxyPass       │
+                                           │ /voting →       │
+                                           │ 127.0.0.1:5000  │
+                                           └────────┬────────┘
+                                                    │ localhost only
+                                                    ▼
+                                           ┌─────────────────┐
+                                           │ Flask (app.py)  │
+                                           │ URL prefix      │
+                                           │ /voting         │
+                                           │ rate limits +   │
+                                           │ session tokens  │
+                                           └────────┬────────┘
+                                                    │ subprocess stdin/stdout
+                          ┌─────────────────────────┼─────────────────────────┐
+                          ▼                         ▼                         ▼
+                     ┌─────────┐              ┌─────────┐              ┌─────────┐
+                     │ admin   │              │ agent   │              │ voter   │
+                     │ (C++)   │              │ (C++)   │              │ (C++)   │
+                     └────┬────┘              └────┬────┘              └────┬────┘
+                          │                        │                        │
+                          └────────────────────────┼────────────────────────┘
+                                                   ▼
+                                      ┌────────────────────────┐
+                                      │ core.cpp Blockchain    │
+                                      │ AES-256 encrypt blocks │
+                                      │ SHA-256 chain + PoW    │
+                                      │ optional P2P gossip    │
+                                      └───────────┬────────────┘
+                                                  ▼
+                                      election_data.enc (binary)
 ```
+
+### Dataflow summary
+
+1. **Browser → Internet:** encrypted with **HTTPS** (`https://veloraa.eu.cc/voting/`).
+2. **Cloudflare → origin Apache:** tunnel/proxy to the Ubuntu host (`192.168.0.114`).
+3. **Apache → Flask:** reverse proxy on **loopback** (`127.0.0.1:5000/voting/...`). Not exposed as a public port.
+4. **Flask → C++ core:** voting logic is **not** implemented in Python. Flask only bridges UI/API to `admin` / `agent` / `voter` binaries via controlled stdin menus.
+5. **C++ → disk:** each new block is wrapped as `BLK|…`, then **AES-256-CBC encrypted**, then appended to `election_data.enc`.
+
+LAN HTTP (`http://192.168.0.114/voting/`) is convenient for local testing but is **not** TLS. Prefer the public HTTPS URL for encrypted network transport.
 
 ---
 
-## ⚙️ Prerequisites
+## 3. Block format & on-disk encryption
 
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| **g++ / MinGW-w64** | 10.3.0+ | TDM-GCC or official MinGW |
-| **OpenSSL** | 3.x (mingw64) | Extracted to `F:/software/Blockchain/openssl_extracted/mingw64` |
-| **Windows** | 10 / 11 | Uses Winsock2 for P2P |
-| **C++ Standard** | C++17 | Required for structured bindings, `<filesystem>` etc. |
+### Logical block (in memory)
 
-### OpenSSL Setup
-Download OpenSSL pre-built for MinGW from [slproweb.com](https://slproweb.com/products/Win32OpenSSL.html) or extract the mingw64 build. Adjust the paths in `build.sh` to match your installation.
+```
+index        : sequential integer (0, 1, 2, …)
+data         : record payload (CONFIG / OPTION / VOTER_ACCOUNT / OTP / USER_VOTE / …)
+prev_hash    : SHA-256 of previous block, or "GENESIS_HASH"
+timestamp    : creation time string
+nonce        : proof-of-work counter
+hash         : SHA256(index + data + prev_hash + timestamp + nonce)
+               must start with '0'
+```
+
+### Integrity wrapper before encryption
+
+When persisting, the core builds:
+
+```text
+BLK|<index>|<prevHash>|<timestamp>|<nonce>|<raw_data>
+```
+
+That entire string is the AES plaintext.
+
+### Disk record layout (`election_data.enc`)
+
+Repeated append-only records:
+
+```text
+[4-byte little-endian length N][N bytes ciphertext]
+```
+
+Ciphertext layout:
+
+```text
+[16-byte random IV][AES-256-CBC(PKCS#7) ciphertext]
+```
+
+Key derivation (C++):
+
+```cpp
+// iterated SHA-256 KDF (1000 rounds) then SHA-256 again for 32-byte AES key
+string k = "VoteSys_AES_2026_Secure_Salt";
+for (int i = 0; i < 1000; i++) k = sha256_hex(k);
+// AES key bytes = SHA256(k)
+```
+
+Encryption uses OpenSSL `EVP_aes_256_cbc()` with `RAND_bytes()` for the IV.
+
+### On-chain record types (payload prefixes)
+
+| Prefix | Purpose |
+|--------|---------|
+| `CONFIG\|VOTER_FILE\|` | Path to eligible voter file |
+| `CONFIG\|VOTING_DAY\|` | Voting window ON/OFF |
+| `OPTION\|` | Candidate name |
+| `ALLOWED_VOTER\|` | Whitelisted voter ID **hash** |
+| `VOTER_ACCOUNT\|` | Registered account (hashed ID, public address, FP hash) |
+| `OTP\|` | Time-limited OTP (**hashed**) for a public address |
+| `USER_VOTE\|` | Vote tied to public address + candidate |
+| `HAS_VOTED\|` | Anti-double-vote marker |
 
 ---
 
-## 🔨 Build Instructions
+## 4. Raw C++ core — how blockchain integrity is enforced
 
-### Option 1: Git Bash / MSYS2
+Primary implementation: **`core.cpp`** (included by `admin.cpp`, `agent.cpp`, `voter.cpp`).
+
+### Hash + proof-of-work
+
+```cpp
+string calculate_hash(int idx, const string& data, const string& prev,
+                      const string& ts, int nonce)
+{
+    string combined = to_string(idx) + data + prev + ts + to_string(nonce);
+    return sha256_hex(combined);
+}
+```
+
+A block is accepted only when the computed hash starts with `'0'` (lightweight PoW).
+
+### Encrypt-then-append (no plaintext ledger on disk)
+
+```cpp
+bool save_block_to_disk(...)
+{
+    string payload = "BLK|" + to_string(blk_idx) + "|" + blk_prev
+                   + "|" + blk_ts + "|" + to_string(blk_nonce) + "|" + data_str;
+    vector<unsigned char> enc = aes_encrypt(payload, get_secure_key());
+    // write [len][ciphertext] to election_data.enc
+}
+```
+
+### Load-time tamper detection
+
+On `load_blockchain()` every record is:
+
+1. Length-checked (reject absurd / truncated sizes)
+2. **AES-decrypted** — failure ⇒ `[TAMPER] cannot be decrypted`
+3. Parsed for `BLK|` header — missing/broken header ⇒ tamper
+4. Checked for **index continuity** and **`prevHash` match** against the previous accepted block
+5. Optionally revalidated by recomputing hashes (`validate_chain()` / admin integrity tools)
+
+Forged or partially overwritten files fail closed: the node reports tampering instead of silently accepting a corrupted ledger.
+
+### Thread safety
+
+Chain mutations and peer socket lists are guarded with `recursive_mutex` so concurrent admin/agent/voter/P2P activity cannot race the ledger structure.
+
+### Identity model (no raw secrets on chain)
+
+```text
+Voter ID  ──SHA256(VOTER_SALT_…)──▶  voter hash
+Fingerprint ──SHA256(FINGERPRINT_SALT_…)──▶  FP hash
+Secret key ──SHA256(VOTING_ROOT…)──▶  public address (PUB_…)
+OTP         ──SHA256(OTP_SALT_…)──▶  OTP hash (stored)
+```
+
+Admin / agent passwords are compared as SHA-256 digests using **`CRYPTO_memcmp`** (constant-time).
+
+---
+
+## 5. Anti-leakage & anti-tampering design
+
+### Anti-leakage
+
+| Risk | Mitigation |
+|------|------------|
+| Fingerprint theft from ledger | Only salted hashes stored |
+| Voter roster scraping from chain | Only salted ID hashes / public addresses |
+| OTP reuse / interception from disk | OTP hashed; single-use invalidation; short TTL |
+| Session theft via JS | `HttpOnly` cookies, `SameSite=Lax`, 30-minute expiry, path scoped to `/voting` |
+| Credential stuffing | Flask-Limiter on login / sensitive APIs |
+| Flask binding exposure | App listens on `127.0.0.1` in production; Apache is the only public entry |
+| Secret key in logs | Secret key shown once at registration; verification uses hashed public address |
+
+### Anti-tampering
+
+| Attack | Detection / prevention |
+|--------|------------------------|
+| Edit `election_data.enc` bytes | AES decrypt fails or `BLK\|` / hash / prevHash checks fail |
+| Delete a middle block | Index gap detected on load |
+| Inject a fake vote block | `prevHash` mismatch or PoW/hash failure |
+| Double vote | `HAS_VOTED\|` marker + re-check after reload |
+| Candidate name injection (`\|`) | Strict candidate sanitization rejects separators |
+| P2P malicious stream | 1 MB stream cap; malformed peer messages ignored |
+| Fork / wrong chain from peer | Gossip blocks accepted only if `prevHash` matches local tip and PoW holds |
+
+Educational tool: `attacker.cpp` / `attacker` deliberately tampers with the file so students can observe detection — **not for production abuse**.
+
+---
+
+## 6. Network interface (Flask + Apache)
+
+### Flask (`app.py`)
+
+- Serves pages: `/`, `/admin`, `/agent`, `/voter`, `/results` (under prefix `/voting` when deployed)
+- JSON APIs under `/api/...` bridge to C++ binaries
+- `VOTING_URL_PREFIX=/voting` + `_PrefixMiddleware` so reverse-proxy paths and `url_for` / JS `APP_BASE` stay consistent
+- Static assets and navigation use Flask `url_for` / `window.APP_BASE` (no hard-coded root paths that break under `/voting`)
+
+### Apache reverse proxy (production)
+
+```apache
+ProxyPass        /voting/ http://127.0.0.1:5000/voting/
+ProxyPassReverse /voting/ http://127.0.0.1:5000/voting/
+ProxyPass        /voting  http://127.0.0.1:5000/voting
+ProxyPassReverse /voting  http://127.0.0.1:5000/voting
+```
+
+Configured on the `veloraa.eu.cc` vhost (`000-default.conf`) and mirrored on the MedCore `:8080` vhost.
+
+### systemd
+
+Service name: **`natvote`**
+
 ```bash
-chmod +x build.sh
-./build.sh
+sudo systemctl status natvote
+sudo systemctl restart natvote
 ```
 
-### Option 2: PowerShell (manual)
-```powershell
-$INC = "F:/software/Blockchain/openssl_extracted/mingw64/include"
-$LIB = "F:/software/Blockchain/openssl_extracted/mingw64/lib"
-$FLAGS = "-std=c++17 -I`"$INC`" -L`"$LIB`" -lssl -lcrypto -lws2_32 -lgdi32 -lcrypt32 -lpthread -O2"
+Environment:
 
-g++ core.cpp  -o core.exe  $FLAGS
-g++ admin.cpp -o admin.exe $FLAGS
-g++ agent.cpp -o agent.exe $FLAGS
-g++ voter.cpp -o voter.exe $FLAGS
-```
+- `VOTING_HOST=127.0.0.1`
+- `VOTING_PORT=5000`
+- `VOTING_URL_PREFIX=/voting`
+- `VOTING_SECRET_KEY=<server-local secret>`
 
 ---
 
-## 🚀 Usage Guide
+## 7. P2P blockchain connectivity
 
-### Step-by-step Single-Node Workflow
+The C++ core supports multi-node gossip over TCP.
 
-#### 1. Admin: Setup
-```
-> admin.exe
-  Login:  ID = admin  |  Password = system
+```bash
+# Node A
+./admin --port 9011
 
-  [1] Load Voter File    → Enter: data.txt
-  [2] Add Candidate      → e.g., Alice
-  [2] Add Candidate      → e.g., Bob
-  [6] Toggle Voting Day  → Turn ON
-```
+# Node B on another machine
+./voter --port 9012 --peers 192.168.0.114:9011
 
-#### 2. Voter: Registration
-```
-> voter.exe
-  [1] Register
-      Voter Number         : BD001
-      Fingerprint (4-digit): 1234
-
-  → System prints YOUR SECRET KEY — save it!
+# Node C
+./agent --port 9013 --peers 192.168.0.114:9011,192.168.0.50:9012
 ```
 
-#### 3. Agent: Issue OTP
-```
-> agent.exe
-  Login:  ID = agent  |  Password = agentpass
+| Feature | Behavior |
+|---------|----------|
+| Listen | `0.0.0.0:<port>` with `SO_REUSEADDR` |
+| Peers | `port` (localhost) **or** `host:port` for LAN/WAN nodes |
+| Sync | `SYNC_REQ` → `SYNC_RESP` → `BLOCK_REQ` / `BLOCK_RESP` loop |
+| Broadcast | `GOSSIP_BLOCK` after local append |
+| Reject | Blocks with bad `prevHash` / PoW |
 
-  [1] Issue OTP
-      Voter Number   : BD001
-      Fingerprint    : 1234
+**Web deployment note:** the Flask bridge runs the binaries in interactive single-node mode (no `--port` by default). The encrypted chain file is still authoritative on that host. Operators who need multi-machine consensus should run additional P2P nodes with `--port` / `--peers` (avoid colliding with services already on port `9001`, e.g. MQTT on this server — use `9011+`).
 
-  → System prints 6-digit OTP (valid 5 minutes)
-```
+---
 
-#### 4. Voter: Cast Vote
-```
-> voter.exe
-  [2] Login
-      Secret Key  : <your secret key>
-      Fingerprint : 1234
+## 8. Roles, workflow & credentials
 
-  [1] Cast Vote
-      Enter OTP   : <OTP from agent>
-      Select      : 1. Alice  / 2. Bob
+### Demo credentials (change for any real use)
 
-  [3] Verify My Vote on Blockchain
-      → Shows block index, hash, timestamp, candidate
-```
+| Role | ID | Password |
+|------|-----|----------|
+| Admin | `admin` | `system` |
+| Agent | `agent` | `agentpass` |
 
-#### 5. Admin: View Results
-```
-> admin.exe
-  [3] View Live Results
-      Alice : ##### 5 votes
-      Bob   : ##    2 votes
-      Leader: Alice (5 votes)
+### End-to-end flow
 
-  [7] Audit Full Blockchain Ledger
-      → Full decoded block-by-block dump
-      → Option to save to file
-```
+1. **Admin** → load voter file (`data.txt`) → add candidates → toggle **Voting Day ON**
+2. **Voter** → register (ID + fingerprint) → **save secret key**
+3. **Agent** → verify fingerprint → issue 6-digit OTP
+4. **Voter** → login with secret key + fingerprint → enter OTP → cast vote
+5. **Anyone** → Results page / Admin audit ledger / vote verification by secret key
 
-### Voter File Format (`data.txt`)
-Each line: `<VoterID> <Fingerprint>`
-```
+### Sample `data.txt`
+
+```text
 BD001 1234
 BD002 5678
 BD003 9012
-BD004 3456
-BD005 7890
 ```
 
 ---
 
-## 🌐 P2P Multi-Node Setup
+## 9. Build & run
 
-Run multiple nodes across machines or terminals. Each node listens for peers and propagates new blocks automatically.
+### Prerequisites
+
+- **Linux:** `g++`, OpenSSL (`libssl-dev`), Python 3.10+
+- **Windows:** MinGW + OpenSSL (see historical `build.sh`)
+
+### Linux binaries
 
 ```bash
-# Terminal 1 — Node A (port 9001, no peers yet)
-admin.exe --port 9001
-
-# Terminal 2 — Node B (port 9002, connects to A)
-voter.exe --port 9002 --peers 9001
-
-# Terminal 3 — Node C (port 9003, connects to A and B)
-agent.exe --port 9003 --peers 9001,9002
+chmod +x build_linux.sh
+./build_linux.sh
+# produces: admin, agent, voter
 ```
 
-- Each node gets its **own blockchain file**: `election_data_<port>.enc`
-- On startup: automatically syncs missing blocks from peers (`SYNC_REQ → BLOCK_REQ loop`)
-- On new block: gossiped to all connected peers (`GOSSIP_BLOCK`)
-- Fork detection: if a peer sends a block with a mismatched `prevHash`, it is rejected
+### Web UI (local)
+
+```bash
+python3 -m venv venv
+source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+
+export VOTING_URL_PREFIX=/voting   # optional locally
+export VOTING_HOST=0.0.0.0
+python app.py
+# open http://127.0.0.1:5000/voting/
+```
+
+Windows quick start: `START.bat`
+
+### Desktop GUIs (optional)
+
+`admin_gui.py`, `agent_gui.py`, `voter_gui.py`, `activity_gui.py` (CustomTkinter) also bridge the same C++ core.
 
 ---
 
-## 📦 Blockchain Record Types
+## 10. Server deployment (`veloraa.eu.cc/voting`)
 
-| Record Prefix | Format | Description |
-|---------------|--------|-------------|
-| `CONFIG\|VOTER_FILE\|` | `CONFIG\|VOTER_FILE\|<path>` | Voter file path config |
-| `CONFIG\|VOTING_DAY\|` | `CONFIG\|VOTING_DAY\|ON\|OFF` | Voting window state |
-| `ALLOWED_VOTER\|` | `ALLOWED_VOTER\|<id_hash>` | Voter whitelisted by admin |
-| `VOTER_ACCOUNT\|` | `VOTER_ACCOUNT\|<id_hash>\|<pub_addr>\|<fp_hash>` | Registered voter account |
-| `OTP\|` | `OTP\|<pub_addr>\|<otp_value>\|<unix_time>` | Time-limited OTP issued |
-| `USER_VOTE\|` | `USER_VOTE\|<pub_addr>\|<candidate_name>` | Verifiable vote record |
-| `HAS_VOTED\|` | `HAS_VOTED\|<pub_addr>` | Anti-double-vote marker |
-| `OPTION\|` | `OPTION\|<candidate_name>` | Candidate registration |
+| Item | Value |
+|------|--------|
+| Host | Ubuntu @ `192.168.0.114` |
+| App dir | `/home/rahat/Blockchain_voting` |
+| Process | `systemd` unit `natvote` |
+| Proxy | Apache `ProxyPass /voting` → `127.0.0.1:5000/voting` |
+| Public URL | https://veloraa.eu.cc/voting/ |
+| Status API | https://veloraa.eu.cc/voting/api/status |
 
-All records are stored encrypted inside `BLK|<idx>|<prevHash>|<ts>|<nonce>|<payload>` wrappers.
+Helper configs live under `deploy/`:
+
+- `deploy/apache-voting.conf` — proxy snippet
+- `deploy/natvote.service` — example unit
+- `deploy/remote_setup.sh` — bootstrap outline
 
 ---
 
-## 🔒 Security Design
+## 11. Project layout
 
-### Encryption
-- **Algorithm**: AES-256-CBC (OpenSSL EVP)
-- **Key**: SHA-256 of a fixed seed, iterated 1000 times (KDF)
-- **IV**: Randomly generated per block via `RAND_bytes()`, prepended to ciphertext
-- **Disk format**: `[4-byte length][AES-256 ciphertext]` repeated
-
-### Hashing
-- **Algorithm**: SHA-256 (OpenSSL)
-- **Block hash**: `SHA256(index + data + prevHash + timestamp + nonce)`
-- **Proof-of-Work**: nonce incremented until `hash[0] == '0'`
-- **Voter ID hash**: `SHA256("VOTER_SALT_" + id)`
-- **Fingerprint hash**: `SHA256("FINGERPRINT_SALT_" + fingerprint)`
-- **Vote hash**: `SHA256("VOTE_SALT_" + candidate)` (anonymous votes)
-
-### Tamper Detection
-On every `load_blockchain()` and `validate_chain()`:
-1. **Decryption failure** → block marked as tampered
-2. **Index gap** → deleted or injected block detected
-3. **prevHash mismatch** → chain linkage broken, forgery detected
-4. **No BLK| header** → old-format or injected block detected
-
-### Identity Model
-```
-Voter ID (plain) ──SHA256──▶ Voter Hash (stored in chain)
-                                      │
-Fingerprint ─────SHA256──▶ FP Hash ───▶ Verified at OTP stage
-                                      │
-Secret Key ──────SHA256──▶ Public Address ──▶ Used for voting + verification
+```text
+├── core.cpp              # Blockchain, AES-256, SHA-256 PoW, P2P
+├── admin.cpp / agent.cpp / voter.cpp
+├── attacker.cpp          # Educational tamper demo
+├── app.py                # Flask network UI + C++ bridge
+├── build_linux.sh        # Linux OpenSSL build
+├── build.sh              # Windows/MinGW build
+├── data.txt              # Eligible voters (ID + fingerprint)
+├── requirements.txt
+├── static/               # CSS / JS (APP_BASE-aware API client)
+├── templates/            # Admin / Agent / Voter / Results
+└── deploy/               # Apache + systemd helpers
 ```
 
 ---
 
-## 📜 Changelog
+## 12. Known limitations
 
-### v3.0 — 2026-08-10 (Current)
-**Major release: P2P networking + thread safety + vote verification**
-
-#### New Features
-- 🌐 **P2P Distributed Network** — `--port` and `--peers` CLI flags; nodes gossip new blocks
-- 🧵 **Thread-Safe Blockchain** — all methods guarded by `recursive_mutex`
-- 📅 **Voting Day Toggle** — admin opens/closes election window (stored on-chain)
-- ✅ **Vote Verification** — `verify_my_vote()` — voter proves vote by secret key
-- 📋 **Audit Ledger** — `audit_ledger()` — full block-by-block decoded dump with file export
-- 🆕 **`USER_VOTE|` record** — non-anonymous vote record enabling verification
-- 🛡️ **Agent pre-vote guard** — agent cannot issue OTP to already-voted voter
-- 📊 **ASCII bar chart** — live results now displayed as visual bars
-- 🔢 **Candidate input sanitized** — `|` character rejected in candidate names
-- 📁 **Per-node blockchain files** — `election_data_<port>.enc` when using P2P
-
-#### Bug Fixes
-- Fixed **double-vote race**: `has_voted()` re-checked after `load_blockchain()`
-- Fixed **Wallet memory leak**: replaced `new Wallet()` with stack object `Wallet w()`
-- Fixed **repeated blockchain reload in voter.cpp** loop (BUG-05)
-- Fixed **AES label**: banner now correctly says AES-256 (was AES-128)
-- All three entry points (`admin.cpp`, `agent.cpp`, `voter.cpp`) updated to pass `argc/argv`
+| Limitation | Impact |
+|------------|--------|
+| Demo admin/agent password hashes compiled in | Anyone with source knows defaults |
+| AES key derived from a fixed educational salt | Not a hardware-backed secret; protect the host |
+| Web path is single-node unless extra P2P nodes are started | Multi-site consensus needs explicit `--peers` |
+| LAN HTTP without TLS | Use HTTPS public URL for encrypted transport |
+| Educational attacker tool included | Do not use against systems you do not own |
 
 ---
 
-### v2.0 — 2026-07-29
-**Integrity metadata embedded in each block**
-
-- Added `BLK|index|prevHash|timestamp|nonce|data` integrity header inside every encrypted block
-- On load: verifies sequential index + prevHash linkage for every block
-- `validate_chain()` re-reads from disk and recomputes all hashes
-- Attacker demo tool (`attacker.cpp`) added for educational tamper demonstration
-
----
-
-### v1.0 — 2026-05-25
-**Initial release**
-
-- Blockchain linked list with SHA-256 hashing
-- AES-256-CBC encryption of blockchain file
-- Admin, Agent, Voter roles with separate executables
-- OTP-based voting gate with 5-minute expiry
-- Fingerprint hash verification
-- Voter file loading and whitelisting
-
----
-
-## ⚠️ Known Limitations
-
-| Limitation | Impact | Priority Fix |
-|------------|--------|--------------|
-| Hardcoded admin/agent passwords in source | Anyone with source has credentials | HIGH |
-| Encryption key derived from hardcoded seed | Key is not a true secret | HIGH |
-| No file locking across processes | Concurrent writes can corrupt data | MEDIUM |
-| OTP stored in plaintext inside block | Readable if key is known | MEDIUM |
-| P2P only on localhost (127.0.0.1) | No remote network support yet | LOW |
-| `#define main original_main` pattern | Non-standard, fragile | LOW |
-
----
-
-## 👨‍💻 Author
+## Author
 
 **MD. RAHAT MAHAMUD**  
 GitHub: [@rahat300809](https://github.com/rahat300809)
 
----
+## License / intent
 
-## 📄 License
-
-This project is for **educational purposes only**. The attacker simulation tool (`attacker.cpp`) is included strictly to demonstrate blockchain tamper detection — not for malicious use.
+Educational blockchain voting research and demonstration. The attacker simulation exists only to show **tamper detection**, not to enable fraud.

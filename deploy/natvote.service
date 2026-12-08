@@ -1,0 +1,23 @@
+[Unit]
+Description=NatVote Blockchain Voting System
+After=network.target
+
+[Service]
+Type=simple
+User=rahat
+Group=rahat
+WorkingDirectory=/home/rahat/Blockchain_voting
+Environment=VOTING_HOST=127.0.0.1
+Environment=VOTING_PORT=5000
+Environment=VOTING_URL_PREFIX=/voting
+Environment=VOTING_SECRET_KEY=change-me-on-server
+ExecStart=/home/rahat/Blockchain_voting/venv/bin/python app.py
+Restart=always
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

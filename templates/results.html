@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-wrap">
   <div class="page-header">
-    <div class="breadcrumb"><a href="/">Home</a> / Live Results</div>
+    <div class="breadcrumb"><a href="{{ url_for('index') }}">Home</a> / Live Results</div>
     <h1>Live Election Results</h1>
     <p>Real-time vote tally pulled directly from the encrypted blockchain via the C++ core engine.</p>
   </div>
@@ -56,6 +56,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/api.js"></script>
-<script src="/static/js/results.js"></script>
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/results.js') }}"></script>
 {% endblock %}

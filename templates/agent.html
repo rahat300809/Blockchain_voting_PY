@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-wrap">
   <div class="page-header">
-    <div class="breadcrumb"><a href="/">Home</a> / Polling Agent</div>
+    <div class="breadcrumb"><a href="{{ url_for('index') }}">Home</a> / Polling Agent</div>
     <h1>Polling Agent Panel</h1>
     <p>Verify voter identity and issue one-time passcodes for authorized voting.</p>
   </div>
@@ -101,6 +101,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/api.js"></script>
-<script src="/static/js/agent.js"></script>
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/agent.js') }}"></script>
 {% endblock %}

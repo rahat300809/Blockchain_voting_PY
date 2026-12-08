@@ -2,11 +2,29 @@
 // core.cpp — Blockchain Voting System v4.0 (Industry-Grade)
 // Fixes: BUG-01 through BUG-25 (see bug_analysis.md)
 // Crypto: AES-256-CBC + SHA-256 + RAND_bytes (OpenSSL)
-// Network: Winsock2 P2P with tracked threads
+// Network: Cross-platform P2P (Winsock2 on Windows, BSD sockets on Linux)
+// Peers: --peers 9002 or --peers 192.168.0.115:9002,10.0.0.5:9003
 // =========================================================================
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+typedef int SOCKET;
+#ifndef INVALID_SOCKET
+#define INVALID_SOCKET (-1)
+#endif
+#ifndef SOCKET_ERROR
+#define SOCKET_ERROR (-1)
+#endif
+#define closesocket close
+#endif
 #include <thread>
 #include <mutex>
 #include <atomic>
@@ -28,6 +46,10 @@
 #include <openssl/sha.h>
 #include <openssl/rand.h>
 #include <openssl/crypto.h>
+
+#ifndef _WIN32
+static inline void ZeroMemory(void* p, size_t n) { memset(p, 0, n); }
+#endif
 
 using namespace std;
 
@@ -296,10 +318,12 @@ private:
 
     void init_winsock()
     {
+#ifdef _WIN32
         WSADATA wsaData;
         int res = WSAStartup(MAKEWORD(2, 2), &wsaData);
         if(res != 0)
             cerr << ">>> [P2P ERROR] WSAStartup failed: " << res << endl;
+#endif
     }
 
     // BUG-21 FIX: join tracked threads on cleanup
@@ -320,7 +344,22 @@ private:
                 if(s != INVALID_SOCKET) closesocket(s);
             peer_sockets.clear();
         }
+#ifdef _WIN32
         WSACleanup();
+#endif
+    }
+
+    // Peer spec: "9002" (localhost) or "192.168.0.115:9002"
+    bool parse_peer_endpoint(const string& peer, string& host, int& port_val)
+    {
+        size_t colon = peer.rfind(':');
+        if(colon != string::npos && peer.find(':') == colon)
+        {
+            host = peer.substr(0, colon);
+            return safe_stoi(peer.substr(colon + 1), port_val) && !host.empty();
+        }
+        host = "127.0.0.1";
+        return safe_stoi(peer, port_val);
     }
 
     void start_p2p_listener()
@@ -350,6 +389,9 @@ private:
             freeaddrinfo(result); return;
         }
 
+        int yes = 1;
+        setsockopt(listen_socket, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof(yes));
+
         if(::bind(listen_socket, result->ai_addr, (int)result->ai_addrlen) == SOCKET_ERROR
            || listen(listen_socket, SOMAXCONN) == SOCKET_ERROR)
         {
@@ -360,7 +402,7 @@ private:
         }
         freeaddrinfo(result);
 
-        cout << ">>> [P2P] Listening on port " << node_port << endl;
+        cout << ">>> [P2P] Listening on 0.0.0.0:" << node_port << endl;
         while(is_listening)
         {
             SOCKET client_sock = accept(listen_socket, NULL, NULL);
@@ -432,22 +474,29 @@ private:
     {
         for(const string& peer : peer_ports)
         {
+            string host;
+            int port_val;
+            if(!parse_peer_endpoint(peer, host, port_val)) continue;
+
             SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
             if(sock == INVALID_SOCKET) continue;
 
-            int port_val;
-            if(!safe_stoi(peer, port_val)) { closesocket(sock); continue; }
-
             struct sockaddr_in addr;
-            addr.sin_family      = AF_INET;
-            addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-            addr.sin_port        = htons((u_short)port_val);
-
-            if(connect(sock, (SOCKADDR*)&addr, sizeof(addr)) == SOCKET_ERROR)
+            memset(&addr, 0, sizeof(addr));
+            addr.sin_family = AF_INET;
+            addr.sin_port   = htons((unsigned short)port_val);
+            if(inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1)
             {
+                cerr << ">>> [P2P] Invalid peer host: " << host << endl;
                 closesocket(sock); continue;
             }
-            cout << ">>> [P2P] Connected to peer on port " << peer << endl;
+
+            if(connect(sock, (struct sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR)
+            {
+                cerr << ">>> [P2P] Failed to connect to " << host << ":" << port_val << endl;
+                closesocket(sock); continue;
+            }
+            cout << ">>> [P2P] Connected to peer " << host << ":" << port_val << endl;
             {
                 lock_guard<recursive_mutex> lock(chain_mutex);
                 peer_sockets.push_back(sock);

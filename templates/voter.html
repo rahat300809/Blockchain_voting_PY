@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-wrap">
   <div class="page-header">
-    <div class="breadcrumb"><a href="/">Home</a> / Voter Portal</div>
+    <div class="breadcrumb"><a href="{{ url_for('index') }}">Home</a> / Voter Portal</div>
     <h1>Voter Portal</h1>
     <p>Register, log in, cast your encrypted vote, and verify your ballot on the blockchain.</p>
   </div>
@@ -144,6 +144,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/api.js"></script>
-<script src="/static/js/voter.js"></script>
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/voter.js') }}"></script>
 {% endblock %}
